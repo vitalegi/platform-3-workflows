@@ -24,6 +24,8 @@ jobs:
       version: ${{ needs.version.outputs.version }}
       push: true
       # npm-packages: true  # per i frontend che installano i pacchetti @vitalegi da GitHub Packages
+      # build-args: |       # ARG del Dockerfile, uno per riga; mai segreti (restano nei metadati dell'immagine)
+      #   NOME=valore
 ```
 
 Senza `push` (o con `push: false`) l'immagine si costruisce e si scansiona senza pubblicarla: è il controllo da usare
