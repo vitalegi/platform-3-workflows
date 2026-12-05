@@ -32,7 +32,7 @@ on:
         type: string
         default: "21"
       release-workflow:
-        description: File del workflow di rilascio da avviare sul tag
+        description: File del workflow di rilascio da avviare sul tag (vuoto = nessun avvio, per le app senza immagini)
         required: false
         type: string
         default: release.yml
@@ -127,4 +127,5 @@ jobs:
           gh release create "$tag" --title "$tag" --generate-notes "${assets[@]}"
 
       - name: Avvio del rilascio sul tag
+        if: inputs.release-workflow != ''
         run: gh workflow run "$RELEASE_WORKFLOW" --ref "v$VERSION"
