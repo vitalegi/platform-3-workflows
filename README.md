@@ -34,8 +34,9 @@ sulle PR che toccano Dockerfile o dipendenze.
 
 ### Bump della versione senza PC
 
-Il chiamante è un piccolo workflow con `workflow_dispatch` e l'input `version` (Actions → Run workflow, anche dal
-telefono):
+Il chiamante è un piccolo workflow con `workflow_dispatch` (Actions → Run workflow, anche dal telefono). La versione
+si indica con `version` oppure, lasciandola vuota, si calcola dall'ultimo tag `vX.Y.Z` alzando `patch` (predefinito),
+`minor` o `major`:
 
 ```yaml
 name: Bump version
@@ -43,8 +44,14 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: Nuova versione (X.Y.Z)
-        required: true
+        description: Nuova versione X.Y.Z (vuota = calcolata dall'ultimo tag)
+        required: false
+        type: string
+      bump:
+        description: Numero da alzare se la versione è vuota
+        type: choice
+        options: [patch, minor, major]
+        default: patch
 permissions:
   contents: write
   actions: write
@@ -53,13 +60,19 @@ jobs:
     uses: vitalegi/platform-3-workflows/.github/workflows/bump-version.yml@main
     with:
       version: ${{ inputs.version }}
+      bump: ${{ inputs.bump }}
       maven-modules: pathfinder-be   # cartelle separate da spazi, "." per la radice
       npm-modules: pathfinder-fe
+      # sibling-repository: vitalegi/spesucce-fe   # repository con la stessa versione
 ```
 
-- Si lancia su `main` e il tag deve essere libero.
+- Si lancia su `main` e il tag deve essere libero. La versione calcolata è nel riepilogo della run e nel titolo della
+  release; non si può precompilare il campo, perché GitHub non accetta valori predefiniti calcolati.
 - Un push fatto con il `GITHUB_TOKEN` non fa partire altri workflow (tranne `workflow_dispatch`): il workflow di
   rilascio (`release-workflow`, default `release.yml`) si avvia esplicitamente sul tag.
 - Se `main` ha un ruleset che richiede le PR, GitHub Actions deve poterlo aggirare (bypass), altrimenti il push del
   commit fallisce.
-- Con due repository che condividono la versione (spesucce) si lancia il bump in ciascuno con la stessa versione.
+- Con due repository che condividono la versione (spesucce) si indica `sibling-repository`: si lancia il bump nei due
+  repository uno dopo l'altro, con la stessa scelta (`patch`, ...). Il calcolo prosegue se l'ultimo tag dell'altro
+  repository è uguale al proprio (non ancora alzato) o è già la nuova versione (alzato per primo); altrimenti si ferma
+  con un errore, senza modifiche. Per riallineare si compila `version` a mano, che ha la precedenza sul controllo.

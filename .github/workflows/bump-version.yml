@@ -14,9 +14,20 @@ on:
   workflow_call:
     inputs:
       version:
-        description: Nuova versione, nel formato X.Y.Z
-        required: true
+        description: "Nuova versione X.Y.Z; se vuota si calcola dall'ultimo tag con `bump`"
+        required: false
         type: string
+        default: ""
+      bump:
+        description: Quale numero alzare quando `version` è vuota (patch, minor o major)
+        required: false
+        type: string
+        default: patch
+      sibling-repository:
+        description: "Repository con la stessa versione (es. vitalegi/spesucce-fe): se l'ultimo tag è diverso dal proprio, il calcolo si ferma"
+        required: false
+        type: string
+        default: ""
       maven-modules:
         description: Cartelle dei moduli Maven rispetto alla radice, separate da spazi ("." per la radice)
         required: false
@@ -45,7 +56,9 @@ jobs:
   bump:
     runs-on: ubuntu-latest
     env:
-      VERSION: ${{ inputs.version }}
+      INPUT_VERSION: ${{ inputs.version }}
+      BUMP: ${{ inputs.bump }}
+      SIBLING: ${{ inputs.sibling-repository }}
       MAVEN_MODULES: ${{ inputs.maven-modules }}
       NPM_MODULES: ${{ inputs.npm-modules }}
       RELEASE_WORKFLOW: ${{ inputs.release-workflow }}
@@ -54,9 +67,6 @@ jobs:
     steps:
       - name: Controlli
         run: |
-          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "Versione non valida: '$VERSION' (atteso X.Y.Z)" >&2; exit 1
-          fi
           if [[ "$GITHUB_REF" != "refs/heads/$DEFAULT_BRANCH" ]]; then
             echo "Il bump si lancia su $DEFAULT_BRANCH (ref: $GITHUB_REF)" >&2; exit 1
           fi
@@ -64,6 +74,39 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+
+      - name: Versione
+        run: |
+          semver_tags() { { grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true; } | sort -V | tail -n 1; }
+          last=$(git tag -l 'v*' | semver_tags)
+          if [ -n "$INPUT_VERSION" ]; then
+            if [[ ! "$INPUT_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "Versione non valida: '$INPUT_VERSION' (atteso X.Y.Z)" >&2; exit 1
+            fi
+            version="$INPUT_VERSION"
+          else
+            if [ -z "$last" ]; then
+              echo "Nessun tag vX.Y.Z: indica la versione a mano" >&2; exit 1
+            fi
+            IFS=. read -r major minor patch <<<"${last#v}"
+            case "$BUMP" in
+              patch) patch=$((patch + 1)) ;;
+              minor) minor=$((minor + 1)); patch=0 ;;
+              major) major=$((major + 1)); minor=0; patch=0 ;;
+              *) echo "bump non valido: '$BUMP' (patch, minor o major)" >&2; exit 1 ;;
+            esac
+            version="$major.$minor.$patch"
+            # Repository con la stessa versione: l'altro è alla stessa versione (non ancora alzato) oppure è già
+            # alla nuova (alzato per primo); qualunque altro caso è un disallineamento
+            if [ -n "$SIBLING" ]; then
+              sibling_last=$(git ls-remote --tags --refs "https://github.com/$SIBLING.git" 'refs/tags/v*' | sed 's#.*refs/tags/##' | semver_tags)
+              if [ "$sibling_last" != "$last" ] && [ "$sibling_last" != "v$version" ]; then
+                echo "Ultimo tag $last qui, ${sibling_last:-nessuno} in $SIBLING: disallineati, indica la versione a mano" >&2; exit 1
+              fi
+            fi
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "Bump ${last:-—} → v$version" | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Il tag deve essere libero
         run: |
