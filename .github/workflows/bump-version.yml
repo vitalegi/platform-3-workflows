@@ -119,20 +119,46 @@ jobs:
         with:
           distribution: temurin
           java-version: ${{ inputs.java-version }}
-          cache: maven
+
+      # Maven Central risponde 429 ai runner condivisi di GitHub: la cache di ~/.m2 ha una chiave di ripiego
+      # (setup-java con `cache: maven` ne è privo) e i download rifiutati si ripetono (vedi mvn_retry sotto)
+      - name: Cache Maven
+        id: maven-cache
+        if: inputs.maven-modules != ''
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.m2/repository
+          key: maven-${{ runner.os }}-${{ hashFiles('**/pom.xml') }}
+          restore-keys: maven-${{ runner.os }}-
 
       - name: Versione e dipendenze dei moduli Maven
         if: inputs.maven-modules != ''
         run: |
           mkdir -p "$RUNNER_TEMP/release-assets"
           count=$(wc -w <<<"$MAVEN_MODULES")
+          # Ripete il comando solo se il fallimento è un download rifiutato (429); gli errori veri escono subito.
+          # Ogni tentativo riparte da ~/.m2, che contiene già quanto scaricato: i tentativi convergono.
+          mvn_retry() {
+            local attempt=1 max=4 log rc
+            log=$(mktemp)
+            while true; do
+              "$@" 2>&1 | tee "$log"
+              rc=${PIPESTATUS[0]}
+              if [ "$rc" -eq 0 ]; then rm -f "$log"; return 0; fi
+              if ! grep -qE "status code: 429|Too Many Requests|Could not transfer artifact" "$log" || [ "$attempt" -ge "$max" ]; then
+                rm -f "$log"; return "$rc"
+              fi
+              echo "download rifiutato (tentativo $attempt di $max), riprovo tra $((30 * attempt))s" >&2
+              sleep $((30 * attempt)); attempt=$((attempt + 1))
+            done
+          }
           for module in $MAVEN_MODULES; do
             (
               cd "$module"
               mvn=mvn; [ -x ./mvnw ] && mvn=./mvnw
-              $mvn -q -B versions:set "-DnewVersion=$VERSION" -DgenerateBackupPoms=false
-              $mvn -q -B dependency:tree "-DoutputFile=target/release/dependencies-tree.txt"
-              $mvn -q -B dependency:list "-DoutputFile=target/release/dependencies-list.txt" -Dsort=true
+              mvn_retry $mvn -q -B versions:set "-DnewVersion=$VERSION" -DgenerateBackupPoms=false
+              mvn_retry $mvn -q -B dependency:tree "-DoutputFile=target/release/dependencies-tree.txt"
+              mvn_retry $mvn -q -B dependency:list "-DoutputFile=target/release/dependencies-list.txt" -Dsort=true
             )
             prefix=""
             if [ "$count" -gt 1 ]; then prefix="$(basename "$(realpath "$module")")-"; fi
@@ -140,6 +166,13 @@ jobs:
             cp "$module/target/release/dependencies-list.txt" "$RUNNER_TEMP/release-assets/${prefix}dependencies-list.txt"
             git add "$module/pom.xml"
           done
+
+      - name: Salva la cache Maven
+        if: always() && inputs.maven-modules != '' && steps.maven-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ~/.m2/repository
+          key: maven-${{ runner.os }}-${{ hashFiles('**/pom.xml') }}
 
       - name: Versione dei moduli npm
         if: inputs.npm-modules != ''
