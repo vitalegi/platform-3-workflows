@@ -39,11 +39,6 @@ on:
         required: false
         type: boolean
         default: false
-      npm-packages:
-        description: Passa il token per installare i pacchetti @vitalegi da GitHub Packages (secret BuildKit github_packages_token)
-        required: false
-        type: boolean
-        default: false
       build-args:
         description: "Argomenti di build (ARG del Dockerfile), uno per riga come NOME=valore. Non per segreti: restano visibili nei metadati dell'immagine"
         required: false
@@ -90,7 +85,6 @@ jobs:
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
           build-args: ${{ inputs.build-args }}
-          secrets: ${{ inputs.npm-packages && format('github_packages_token={0}', github.token) || '' }}
           cache-from: type=gha,scope=${{ inputs.image }}
           cache-to: type=gha,mode=max,scope=${{ inputs.image }}
 
@@ -128,7 +122,6 @@ jobs:
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.version=${{ inputs.version }}
           build-args: ${{ inputs.build-args }}
-          secrets: ${{ inputs.npm-packages && format('github_packages_token={0}', github.token) || '' }}
           cache-from: type=gha,scope=${{ inputs.image }}
 
       - name: Riepilogo
