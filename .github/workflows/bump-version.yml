@@ -23,11 +23,6 @@ on:
         required: false
         type: string
         default: patch
-      sibling-repository:
-        description: "Repository con la stessa versione (es. vitalegi/spesucce-fe): se l'ultimo tag è diverso dal proprio, il calcolo si ferma"
-        required: false
-        type: string
-        default: ""
       maven-modules:
         description: Cartelle dei moduli Maven rispetto alla radice, separate da spazi ("." per la radice)
         required: false
@@ -58,7 +53,6 @@ jobs:
     env:
       INPUT_VERSION: ${{ inputs.version }}
       BUMP: ${{ inputs.bump }}
-      SIBLING: ${{ inputs.sibling-repository }}
       MAVEN_MODULES: ${{ inputs.maven-modules }}
       NPM_MODULES: ${{ inputs.npm-modules }}
       RELEASE_WORKFLOW: ${{ inputs.release-workflow }}
@@ -96,14 +90,6 @@ jobs:
               *) echo "bump non valido: '$BUMP' (patch, minor o major)" >&2; exit 1 ;;
             esac
             version="$major.$minor.$patch"
-            # Repository con la stessa versione: l'altro è alla stessa versione (non ancora alzato) oppure è già
-            # alla nuova (alzato per primo); qualunque altro caso è un disallineamento
-            if [ -n "$SIBLING" ]; then
-              sibling_last=$(git ls-remote --tags --refs "https://github.com/$SIBLING.git" 'refs/tags/v*' | sed 's#.*refs/tags/##' | semver_tags)
-              if [ "$sibling_last" != "$last" ] && [ "$sibling_last" != "v$version" ]; then
-                echo "Ultimo tag $last qui, ${sibling_last:-nessuno} in $SIBLING: disallineati, indica la versione a mano" >&2; exit 1
-              fi
-            fi
           fi
           echo "VERSION=$version" >> "$GITHUB_ENV"
           echo "Bump ${last:-—} → v$version" | tee -a "$GITHUB_STEP_SUMMARY"

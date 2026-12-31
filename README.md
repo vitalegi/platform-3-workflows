@@ -62,7 +62,6 @@ jobs:
       bump: ${{ inputs.bump }}
       maven-modules: pathfinder-be   # cartelle separate da spazi, "." per la radice
       npm-modules: pathfinder-fe
-      # sibling-repository: vitalegi/spesucce-fe   # repository con la stessa versione
 ```
 
 - Si lancia su `main` e il tag deve essere libero. La versione calcolata è nel riepilogo della run e nel titolo della
@@ -71,7 +70,5 @@ jobs:
   rilascio (`release-workflow`, default `release.yml`) si avvia esplicitamente sul tag.
 - Se `main` ha un ruleset che richiede le PR, GitHub Actions deve poterlo aggirare (bypass), altrimenti il push del
   commit fallisce.
-- Con due repository che condividono la versione (spesucce) si indica `sibling-repository`: si lancia il bump nei due
-  repository uno dopo l'altro, con la stessa scelta (`patch`, ...). Il calcolo prosegue se l'ultimo tag dell'altro
-  repository è uguale al proprio (non ancora alzato) o è già la nuova versione (alzato per primo); altrimenti si ferma
-  con un errore, senza modifiche. Per riallineare si compila `version` a mano, che ha la precedenza sul controllo.
+- Backend e frontend di un'applicazione stanno nello stesso repository (monorepo) e condividono la versione: si passano
+  tutti i loro moduli in `maven-modules` e `npm-modules` e il bump li porta insieme alla stessa versione.
