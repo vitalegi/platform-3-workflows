@@ -8,6 +8,7 @@ privato. Non contiene documentazione dell'infrastruttura: quella è in `vitalegi
 |---|---|
 | [`build-image.yml`](.github/workflows/build-image.yml) | Costruisce un'immagine `linux/arm64`, la scansiona con Trivy (blocca le CRITICAL con correzione) e, se richiesto, la pubblica su GHCR come `ghcr.io/<owner>/<image>:<version>` (mai `latest`) |
 | [`bump-version.yml`](.github/workflows/bump-version.yml) | Alza la versione (`pom.xml`, `package.json`), genera l'elenco delle dipendenze, crea commit, tag `vX.Y.Z` e release GitHub e avvia il workflow di rilascio sul tag: come `bump-version.ps1`, ma da Actions, senza PC |
+| [`line-endings.yml`](.github/workflows/line-endings.yml) | Controlla le terminazioni di riga del repository chiamante: c'è un `.gitattributes`, nessun file di testo è committato con CRLF (esclusi i file `-text`/`binary`, es. i `.cmd`) e gli script (`*.sh`, `mvnw`) hanno `eol=lf` |
 
 ## Uso
 
@@ -72,3 +73,16 @@ jobs:
   commit fallisce.
 - Backend e frontend di un'applicazione stanno nello stesso repository (monorepo) e condividono la versione: si passano
   tutti i loro moduli in `maven-modules` e `npm-modules` e il bump li porta insieme alla stessa versione.
+
+### Controllo delle terminazioni di riga
+Un job in più nella CI del repository chiamante, senza input:
+
+```yaml
+jobs:
+  line-endings:
+    uses: vitalegi/platform-3-workflows/.github/workflows/line-endings.yml@main
+```
+
+Serve perché con `core.autocrlf=true` (checkout su Windows) uno script scritto con CRLF ha la shebang `#!/bin/sh\r` e il
+container fallisce con `exec ...: no such file or directory`, mentre in CI (Linux) non succede mai. La regola standard
+(`.gitattributes` con `* text=auto eol=lf`) è descritta in `vitalegi/platform-3`.

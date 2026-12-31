@@ -1,0 +1,48 @@
+name: Line endings
+
+# Workflow riusabile condiviso: controlla le terminazioni di riga del repository chiamante. Si richiama con
+#   uses: vitalegi/platform-3-workflows/.github/workflows/line-endings.yml@main
+# Con CRLF una shebang diventa "#!/bin/sh\r" e il container fallisce con "exec ...: no such file or directory": succede
+# solo con un checkout su Windows (core.autocrlf=true), quindi in CI (Linux) non si vede se non lo si controlla.
+# Controlla che: (1) il repository abbia un .gitattributes; (2) nessun file di testo sia committato con CRLF (sono
+# esclusi i file marcati -text o binary, es. i .cmd del wrapper Maven); (3) gli script eseguiti da Linux (*.sh, mvnw)
+# abbiano eol=lf, cosi' un checkout su Windows li scrive comunque con LF. La regola standard e' in platform-3.
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Terminazioni di riga
+        run: |
+          failed=0
+
+          if [ ! -f .gitattributes ]; then
+            echo "KO: manca il file .gitattributes alla radice" >&2
+            failed=1
+          fi
+
+          crlf=$(git ls-files --eol | grep -E '^i/(crlf|mixed) ' | grep -vE 'attr/(-text|binary)' || true)
+          if [ -n "$crlf" ]; then
+            echo "KO: file di testo committati con CRLF (usare LF, vedi .gitattributes):" >&2
+            echo "$crlf" | sed 's/^/  /' >&2
+            failed=1
+          fi
+
+          scripts=$(git ls-files '*.sh' 'mvnw' '*/mvnw')
+          for f in $scripts; do
+            eol=$(git check-attr eol -- "$f" | sed 's/.*: //')
+            if [ "$eol" != "lf" ]; then
+              echo "KO: $f ha eol=$eol (atteso lf): aggiungere la regola in .gitattributes" >&2
+              failed=1
+            fi
+          done
+
+          [ "$failed" -eq 0 ] && echo "OK: $(git ls-files | wc -l) file controllati, $(echo "$scripts" | grep -c . || true) script con eol=lf"
+          exit "$failed"
