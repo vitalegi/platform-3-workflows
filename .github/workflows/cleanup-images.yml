@@ -1,0 +1,70 @@
+name: Cleanup images
+
+# Workflow riusabile condiviso: tiene le ultime versioni di ogni immagine su GHCR e cancella le altre (il piano GitHub
+# Free include 500 MB di Packages). Si richiama con
+#   uses: vitalegi/platform-3-workflows/.github/workflows/cleanup-images.yml@main
+# Usa solo gh, gia' presente sul runner, al posto di actions/delete-package-versions (fermo a Node 20, deprecato).
+# I pacchetti devono essere dell'utente proprietario del repository chiamante e collegati a quel repository, altrimenti
+# il suo GITHUB_TOKEN non puo' cancellarne le versioni. Test: scripts/test-cleanup-images.sh
+
+on:
+  workflow_call:
+    inputs:
+      images:
+        description: Nomi delle immagini separati da spazi (es. "spesucce-be spesucce-fe")
+        required: true
+        type: string
+      keep:
+        description: Versioni da tenere per ogni immagine, le piu' recenti (almeno 1)
+        required: false
+        type: number
+        default: 5
+      dry-run:
+        description: Elenca le versioni da cancellare senza cancellarle
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  packages: write
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Cancella le versioni vecchie
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OWNER: ${{ github.repository_owner }}
+          IMAGES: ${{ inputs.images }}
+          KEEP: ${{ inputs.keep }}
+          DRY_RUN: ${{ inputs.dry-run }}
+        run: |
+          [[ "$KEEP" =~ ^[1-9][0-9]*$ ]] || { echo "keep non valido: '$KEEP' (atteso un intero da 1 in su)" >&2; exit 1; }
+          read -ra images <<<"$IMAGES"
+          [ "${#images[@]}" -gt 0 ] || { echo "images e' vuoto" >&2; exit 1; }
+          for image in "${images[@]}"; do
+            [[ "$image" =~ ^[a-z0-9][a-z0-9._-]*$ ]] || { echo "Nome di immagine non valido: '$image'" >&2; exit 1; }
+          done
+
+          failed=0
+          for image in "${images[@]}"; do
+            path="users/$OWNER/packages/container/$image/versions"
+            # una riga per versione: data, id, tag
+            if ! versions=$(gh api --paginate "$path?per_page=100" \
+                --jq '.[] | "\(.created_at) \(.id) \(.metadata.container.tags | join(","))"'); then
+              echo "KO: elenco delle versioni di $image non riuscito" >&2
+              failed=1
+              continue
+            fi
+            old=$(sort -r <<<"$versions" | tail -n "+$((KEEP + 1))")
+            echo "$image: $(grep -c . <<<"$versions" || true) versioni, $(grep -c . <<<"$old" || true) da cancellare"
+            while read -r created id tags; do
+              [ -n "$id" ] || continue
+              echo "  ${tags:-senza tag} ($created)"
+              [ "$DRY_RUN" = "true" ] && continue
+              gh api --method DELETE "$path/$id" </dev/null || { echo "KO: $image $id non cancellata" >&2; failed=1; }
+            done <<<"$old"
+          done
+          exit "$failed"

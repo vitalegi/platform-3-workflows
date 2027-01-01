@@ -8,6 +8,7 @@ privato. Non contiene documentazione dell'infrastruttura: quella è in `vitalegi
 |---|---|
 | [`build-image.yml`](.github/workflows/build-image.yml) | Costruisce un'immagine `linux/arm64`, la scansiona con Trivy (blocca le CRITICAL con correzione) e, se richiesto, la pubblica su GHCR come `ghcr.io/<owner>/<image>:<version>` (mai `latest`) |
 | [`bump-version.yml`](.github/workflows/bump-version.yml) | Alza la versione (`pom.xml`, `package.json`), genera l'elenco delle dipendenze, crea commit, tag `vX.Y.Z` e release GitHub e avvia il workflow di rilascio sul tag: come `bump-version.ps1`, ma da Actions, senza PC |
+| [`cleanup-images.yml`](.github/workflows/cleanup-images.yml) | Tiene su GHCR le ultime versioni di ogni immagine (default 5) e cancella le altre: il piano GitHub Free include 500 MB di Packages |
 | [`line-endings.yml`](.github/workflows/line-endings.yml) | Controlla le terminazioni di riga del repository chiamante: c'è un `.gitattributes`, nessun file di testo è committato con CRLF (esclusi i file `-text`/`binary`, es. i `.cmd`) e gli script (`*.sh`, `mvnw`) hanno `eol=lf` |
 
 ## Uso
@@ -73,6 +74,30 @@ jobs:
   commit fallisce.
 - Backend e frontend di un'applicazione stanno nello stesso repository (monorepo) e condividono la versione: si passano
   tutti i loro moduli in `maven-modules` e `npm-modules` e il bump li porta insieme alla stessa versione.
+
+### Pulizia delle immagini
+
+Il chiamante lo lancia una volta alla settimana:
+
+```yaml
+on:
+  schedule:
+    - cron: '23 4 * * 0'
+  workflow_dispatch:
+permissions:
+  packages: write
+jobs:
+  cleanup:
+    uses: vitalegi/platform-3-workflows/.github/workflows/cleanup-images.yml@main
+    with:
+      images: spesucce-be spesucce-fe   # separate da spazi
+      # keep: 5          # versioni da tenere per ogni immagine
+      # dry-run: true    # elenca le versioni da cancellare senza cancellarle
+```
+
+Usa solo `gh`, già presente sul runner. I pacchetti devono essere collegati al repository chiamante. Conta tutte le
+versioni, anche senza tag, e tiene le più recenti per data di creazione. Test: `scripts/test-cleanup-images.sh`, da
+lanciare quando si modifica il workflow.
 
 ### Controllo delle terminazioni di riga
 Un job in più nella CI del repository chiamante, senza input:
