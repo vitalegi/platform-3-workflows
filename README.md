@@ -95,8 +95,9 @@ jobs:
       # dry-run: true    # elenca le versioni da cancellare senza cancellarle
 ```
 
-Usa solo `gh`, già presente sul runner. I pacchetti devono essere collegati al repository chiamante. Conta tutte le
-versioni, anche senza tag, e tiene le più recenti per data di creazione. Test: `scripts/test-cleanup-images.sh`, da
+Usa solo `gh`, già presente sul runner. Il repository chiamante deve avere il ruolo *Admin* sui
+pacchetti (Package settings → *Manage Actions access*): con *Write* si pubblica, ma la cancellazione risponde `404`. Il
+ruolo è già *Admin* se il pacchetto l'ha creato quel repository. Conta tutte le versioni, anche senza tag, e tiene le più recenti per data di creazione. Test: `scripts/test-cleanup-images.sh`, da
 lanciare quando si modifica il workflow.
 
 ### Controllo delle terminazioni di riga

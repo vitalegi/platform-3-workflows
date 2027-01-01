@@ -4,8 +4,8 @@ name: Cleanup images
 # Free include 500 MB di Packages). Si richiama con
 #   uses: vitalegi/platform-3-workflows/.github/workflows/cleanup-images.yml@main
 # Usa solo gh, gia' presente sul runner, al posto di actions/delete-package-versions (fermo a Node 20, deprecato).
-# I pacchetti devono essere dell'utente proprietario del repository chiamante e collegati a quel repository, altrimenti
-# il suo GITHUB_TOKEN non puo' cancellarne le versioni. Test: scripts/test-cleanup-images.sh
+# I pacchetti devono essere dell'utente proprietario del repository chiamante e dargli il ruolo Admin (Package settings >
+# Manage Actions access): con Write la cancellazione risponde 404. Test: scripts/test-cleanup-images.sh
 
 on:
   workflow_call:
@@ -49,6 +49,7 @@ jobs:
           done
 
           failed=0
+          denied=0
           for image in "${images[@]}"; do
             path="users/$OWNER/packages/container/$image/versions"
             # una riga per versione: data, id, tag
@@ -64,7 +65,10 @@ jobs:
               [ -n "$id" ] || continue
               echo "  ${tags:-senza tag} ($created)"
               [ "$DRY_RUN" = "true" ] && continue
-              gh api --method DELETE "$path/$id" </dev/null || { echo "KO: $image $id non cancellata" >&2; failed=1; }
+              gh api --method DELETE "$path/$id" </dev/null || { echo "KO: $image $id non cancellata" >&2; failed=1; denied=1; }
             done <<<"$old"
           done
+          if [ "$denied" = 1 ]; then
+            echo "Con 404 (Package not found) o 403: nelle impostazioni del pacchetto, in Manage Actions access, il repository deve avere il ruolo Admin (Write basta solo per pubblicare)" >&2
+          fi
           exit "$failed"
