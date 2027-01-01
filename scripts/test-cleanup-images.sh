@@ -64,6 +64,9 @@ check "un elenco fallito non ferma le altre immagini e dà errore" "1 app-fe:1" 
 
 FAIL_DELETE=2 run "app-be" 5 false; code=$?
 check "una cancellazione fallita non ferma le altre e dà errore" "1 app-be:1 app-be:2 app-be:3" "$code $(deleted)"
+check "una cancellazione fallita indica il ruolo da controllare" 1 "$(grep -c 'ruolo Admin' "$tmp/out")"
+run "app-be" 5 false
+check "nessun suggerimento se va tutto bene" 0 "$(grep -c 'ruolo Admin' "$tmp/out")"
 
 for keep in 0 -1 x ""; do
   run "app-be" "$keep" false; code=$?
