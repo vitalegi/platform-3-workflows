@@ -1,0 +1,98 @@
+name: Release plan
+
+# Workflow riusabile condiviso, primo job di un rilascio: ricava la versione dal tag e decide quali test servono. I test
+# girano sulla PR; qui si controlla soltanto che siano verdi, senza ripeterli. Si richiama con
+#   uses: vitalegi/platform-3-workflows/.github/workflows/release-plan.yml@main
+# Un componente va testato di nuovo se, dall'ultimo rilascio riuscito, e' stato modificato da un commit che non viene da
+# una PR con la CI verde (commit diretto su main, PR unita con la CI rossa o ancora in corso). Nel dubbio si testa.
+# Il chiamante concede `contents: read`, `actions: read` e `pull-requests: read`.
+
+on:
+  workflow_call:
+    inputs:
+      components:
+        description: "Un componente per riga: nome, file del workflow di CI, percorsi (pathspec di git) separati da spazi"
+        required: true
+        type: string
+    outputs:
+      version:
+        description: Versione X.Y.Z del tag
+        value: ${{ jobs.plan.outputs.version }}
+      tests:
+        description: 'Array JSON con i nomi dei componenti da testare, es. ["be"]'
+        value: ${{ jobs.plan.outputs.tests }}
+
+permissions:
+  contents: read
+  actions: read
+  pull-requests: read
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      tests: ${{ steps.tests.outputs.tests }}
+    steps:
+      - name: Versione
+        id: version
+        run: |
+          if [[ ! "$GITHUB_REF" =~ ^refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Il rilascio si lancia su un tag vX.Y.Z (ref: $GITHUB_REF)" >&2
+            exit 1
+          fi
+          echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Test da eseguire
+        id: tests
+        env:
+          COMPONENTS: ${{ inputs.components }}
+          WORKFLOW_REF: ${{ github.workflow_ref }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          api="repos/$GITHUB_REPOSITORY"
+          release_workflow=${WORKFLOW_REF%@*}; release_workflow=${release_workflow##*/}
+
+          # ultimo rilascio riuscito che fa parte della storia di questo tag
+          base=""
+          releases=$(gh api "$api/actions/workflows/$release_workflow/runs?status=success&per_page=50" --jq '.workflow_runs[].head_sha') || releases=""
+          for sha in $releases; do
+            if git merge-base --is-ancestor "$sha" HEAD 2>/dev/null; then base=$sha; break; fi
+          done
+
+          # commit del bump: titolo vX.Y.Z e una sola riga cambiata per file
+          is_version_commit() {
+            git log -1 --format=%s "$1" | grep -qE '^v[0-9]+\.[0-9]+\.[0-9]+$' &&
+              ! git show --numstat --format= "$1" | grep -qvE '^1[[:space:]]1[[:space:]]([^[:space:]]*/)?(pom\.xml|package\.json)$'
+          }
+
+          # motivo per cui il componente va testato; niente se i test sono gia' verdi
+          reason() {
+            local ci=$1 commit head result; shift
+            if [ -z "$base" ]; then echo "nessun rilascio precedente riuscito"; return; fi
+            for commit in $(git rev-list --first-parent "$base..HEAD" -- "$@"); do
+              is_version_commit "$commit" && continue
+              head=$(gh api "$api/commits/$commit/pulls" --jq '[.[] | select(.merged_at != null)][0].head.sha // empty') || head=""
+              if [ -z "$head" ]; then echo "${commit:0:7} non viene da una PR"; return; fi
+              result=$(gh api "$api/actions/workflows/$ci/runs?head_sha=$head&event=pull_request&per_page=1" --jq '.workflow_runs[0].conclusion // empty') || result=""
+              if [ "$result" != success ]; then echo "${commit:0:7}: CI della PR ${result:-senza esito}"; return; fi
+            done
+          }
+
+          set -f   # i percorsi sono pathspec di git, non della shell
+          tests=""
+          while read -r name ci paths; do
+            [ -n "$name" ] || continue
+            why=$(reason "$ci" $paths)
+            if [ -n "$why" ]; then
+              tests+=",\"$name\""; line="- $name: test da eseguire ($why)"
+            else
+              line="- $name: test già verdi sulle PR, non si ripetono"
+            fi
+            echo "$line" | tee -a "$GITHUB_STEP_SUMMARY"
+          done <<<"$COMPONENTS"
+          echo "tests=[${tests#,}]" >> "$GITHUB_OUTPUT"
