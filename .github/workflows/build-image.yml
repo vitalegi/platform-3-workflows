@@ -44,6 +44,10 @@ on:
         required: false
         type: string
         default: ''
+    secrets:
+      DOCKERHUB_TOKEN:
+        description: Token di sola lettura di Docker Hub dell'owner (facoltativo), per non subire il limite dei download anonimi
+        required: false
 
 permissions:
   contents: read
@@ -54,6 +58,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       REGISTRY_IMAGE: ghcr.io/${{ github.repository_owner }}/${{ inputs.image }}
+      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
     steps:
       - name: Controlla gli input
         if: inputs.push && inputs.version == ''
@@ -62,6 +67,16 @@ jobs:
           exit 1
 
       - uses: actions/checkout@v7
+
+      # I download anonimi condividono il limite con tutti i runner di GitHub (429). Senza token, o se il login fallisce,
+      # si prosegue come anonimi
+      - name: Login a Docker Hub
+        if: env.DOCKERHUB_TOKEN != ''
+        continue-on-error: true
+        uses: docker/login-action@v4
+        with:
+          username: ${{ github.repository_owner }}
+          password: ${{ env.DOCKERHUB_TOKEN }}
 
       - uses: docker/setup-qemu-action@v4
         with:
